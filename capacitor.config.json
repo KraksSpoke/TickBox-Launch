@@ -1,0 +1,7 @@
+﻿{
+  "appId": "dk.tickbox.app",
+  "appName": "Tickbox",
+  "webDir": "www",
+  "ios": { "contentInset": "never" },
+  "backgroundColor": "#161F39"
+}

@@ -753,6 +753,32 @@ const PLUS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-
 const X_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
 const PEOPLE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7"/><path d="M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/></svg>';
 const canNotify = "Notification" in window;
+
+// ---------- Installed app (Capacitor): the phone itself fires reminders, even when the app is closed ----------
+const cap = window.Capacitor, LN = cap && cap.isNativePlatform && cap.isNativePlatform() ? cap.Plugins.LocalNotifications : null;
+let nativePerm = "prompt", nativeTimer;
+const nid = (s) => { let h = 0; for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) | 0; return Math.abs(h) || 1; };
+function scheduleNative() {
+  if (!LN) return;
+  clearTimeout(nativeTimer);
+  nativeTimer = setTimeout(async () => {
+    try {
+      nativePerm = (await LN.checkPermissions()).display;
+      if (circles.some(c => !c.loaded)) return;   // shortcut: a circle that never loads keeps old alarms out of the plan, fine until circles can fail separately
+      const now = Date.now(), items = [];
+      for (const c of circles) for (const t of c.tasks) if (!t.done) for (const r of t.reminders) if (r.at > now) items.push({ c, t, r });
+      items.sort((a, b) => a.r.at - b.r.at);
+      const q = await LN.getPending();
+      if (q.notifications.length) await LN.cancel({ notifications: q.notifications.map(n => ({ id: n.id })) });
+      if (nativePerm !== "granted" || !items.length) return;
+      await LN.schedule({ notifications: items.slice(0, 60).map(({ c, t, r }) => {   // iOS keeps at most 64 waiting
+        const when = t.due ? fmtDue(t.due, t.time) : "", where = circles.length > 1 ? c.name : "";
+        return { id: nid(rKey(c, t, r)), title: t.text, body: [when ? tr("Due {0}", when) : tr("Reminder from Tickbox"), where].filter(Boolean).join(" · "), schedule: { at: new Date(r.at), allowWhileIdle: true } };
+      }) });
+    } catch {}
+    updatePerm();
+  }, 500);
+}
 const pending = (c, t) => t.done ? [] : t.reminders.filter(r => !notified.has(rKey(c, t, r))).sort((a, b) => a.at - b.at);
 
 function checkReminders(now) {
@@ -792,6 +818,14 @@ $("toastClose").onclick = () => { $("toast").hidden = true; };
 
 function updatePerm() {
   const anyReminder = circles.some(c => c.loaded && c.tasks.some(t => pending(c, t).length));
+  if (LN) {   // native app: the system asks, the banner only shows while permission is missing
+    $("perm").hidden = nativePerm === "granted" || !anyReminder;
+    $("permBtn").hidden = nativePerm === "denied";
+    $("permText").textContent = nativePerm === "denied"
+      ? tr("Notifications are blocked. Turn them on for this site in your browser settings to get reminders.")
+      : tr("Allow notifications so reminders can pop up.");
+    return;
+  }
   if (!canNotify) { $("perm").hidden = !anyReminder; $("permText").textContent = tr("This browser can't show notifications. Reminders appear here while the app is open."); $("permBtn").hidden = true; return; }
   const p = Notification.permission;
   $("perm").hidden = p === "granted" || !anyReminder;
@@ -801,6 +835,7 @@ function updatePerm() {
     : tr("Allow notifications so reminders can pop up.");
 }
 async function askPermission() {
+  if (LN) { try { nativePerm = (await LN.requestPermissions()).display; } catch {} scheduleNative(); updatePerm(); return; }
   if (canNotify && Notification.permission === "default") { try { await Notification.requestPermission(); } catch {} }
   updatePerm();
 }
@@ -907,7 +942,7 @@ function render() {
   $("clearDone").disabled = !tasks.some(t => t.done && t.repeat !== "daily");
   $("sheetTitle").textContent = editId ? tr("Edit") : tr(sheetKind === "main" ? "New main point" : "New reminder") + (c ? tr(" in {0}", c.name) : "");
   $("newText").placeholder = c && circles.length > 1 ? tr("Add to {0}…", c.name) : tr("What needs doing?");
-  updatePerm();
+  updatePerm(); scheduleNative();
 
   // Status line
   $("note").textContent = !c ? "" : c.error ? c.error
