@@ -1,0 +1,1253 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tickbox</title>
+<meta name="description" content="A simple to-do list with due dates, reminders and shared circles.">
+<meta name="theme-color" content="#161F39">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Tickbox">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Arimo:wght@400;700&family=Geist:wght@300;400;500;600&family=Geist+Mono:wght@300;400&display=swap">
+<script>try { if (JSON.parse(localStorage.getItem("tickbox-dys"))) document.documentElement.dataset.dys = ""; } catch {}   // before first paint, so the font doesn't flash</script>
+<style>
+/* Dyslexia-friendly option: OpenDyslexic (free, SIL Open Font License) from jsDelivr, fetched only when the Aa button is on */
+@font-face { font-family: "OpenDyslexic"; font-weight: 400; font-display: swap; src: url("https://cdn.jsdelivr.net/npm/open-dyslexic@1.0.3/woff/OpenDyslexic-Regular.woff") format("woff"); }
+@font-face { font-family: "OpenDyslexic"; font-weight: 700; font-display: swap; src: url("https://cdn.jsdelivr.net/npm/open-dyslexic@1.0.3/woff/OpenDyslexic-Bold.woff") format("woff"); }
+/* Layout: one quiet column — large clock with a progress ring, a row of circles, an add form (a bottom sheet behind a + button on phones), a segmented filter, a borderless list */
+:root {
+  /* One dark theme: #161F39 page, #1F1639 cards, #163039 lines and tracks, white text */
+  --bg: #161F39;
+  --surface: #1F1639;
+  --fg: #ffffff;
+  --muted: #ffffff;
+  --faint: #163039;
+  --edge: rgba(255,255,255,.3);
+  --accent: #ffffff;
+  --late: #ff7a73;
+  --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px rgba(0,0,0,.35);
+  --scrim: rgba(0,0,0,.55);
+  --sans: "Geist", "Segoe UI", system-ui, sans-serif;
+  --mono: "Geist Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  color-scheme: dark;
+}
+:root[data-dys] { --sans: "OpenDyslexic", "Geist", "Segoe UI", system-ui, sans-serif; --mono: "OpenDyslexic", ui-monospace, Consolas, monospace; }
+:root[data-dys] body { letter-spacing: .02em; word-spacing: .06em; line-height: 1.6; }   /* the clock and ring numbers keep Arimo */
+* { box-sizing: border-box; }
+:root { padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--sans); font-size: 15px; line-height: 1.45; -webkit-font-smoothing: antialiased; }
+.wrap { max-width: 560px; margin: 0 auto; padding-block: 56px 72px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex; flex-direction: column; gap: 28px; }
+
+header { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+.brand { font-size: .72rem; font-weight: 600; letter-spacing: .18em; text-transform: uppercase; color: var(--muted); margin: 0 0 14px; }
+.clock { display: block; font-family: "Arimo", Arial, "Liberation Sans", sans-serif; font-weight: 700; font-size: clamp(2.6rem, 11vw, 3.8rem); line-height: 1; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+.date { color: var(--muted); margin-top: 10px; font-size: .95rem; }
+
+.side { flex: none; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.dys { width: 80px; display: flex; flex-direction: column; align-items: center; gap: 1px; border: 1.5px solid var(--edge); background: var(--faint); color: var(--fg); font: inherit; line-height: 1.15; border-radius: 12px; padding: 6px 4px; cursor: pointer; }
+
+.dys small { font-family: "OpenDyslexic", var(--sans); font-size: .72rem; font-weight: 400; text-align: center; }   /* the label always uses the dyslexia font, so people recognise it */
+.dys[aria-pressed="true"] { border-color: var(--fg); }
+.dys[aria-pressed="true"] { background: var(--surface); }   /* white edge + darker fill shows it is on */
+.ring { --p: 0; flex: none; width: 76px; height: 76px; border-radius: 50%; display: grid; place-items: center;
+  background: conic-gradient(var(--accent) calc(var(--p) * 1%), var(--faint) 0); }
+.ring > div { width: 64px; height: 64px; border-radius: 50%; background: var(--bg); display: grid; place-content: center; text-align: center;
+  font-family: "Arimo", Arial, "Liberation Sans", sans-serif; font-size: .8rem; color: var(--muted); font-variant-numeric: tabular-nums; line-height: 1.15; }
+.ring b { font-weight: 400; font-size: 1.15rem; color: var(--fg); }
+
+/* Circles: one chip per circle, plus a button that opens the Circles dialog */
+.circles { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin-block: -12px; padding-block: 4px; }
+.circles::-webkit-scrollbar { display: none; }
+.cchip { flex: none; border: 1.5px solid var(--faint); background: transparent; color: var(--muted); border-radius: 999px; padding: 6px 14px; font: inherit; font-size: .85rem; cursor: pointer; white-space: nowrap; transition: background .15s, color .15s, border-color .15s; }
+.cchip:hover { color: var(--fg); }
+.cchip[aria-pressed="true"] { background: var(--faint); color: var(--fg); border-color: var(--edge); font-weight: 500; }
+.cchip .count { font-family: var(--mono); font-size: .72rem; opacity: .7; margin-left: 6px; }
+.cmanage { display: inline-flex; align-items: center; gap: 6px; border-style: dashed; }
+.cmanage svg { width: 14px; height: 14px; }
+
+/* Add form: an inline bar on wider screens */
+form.add { display: flex; align-items: center; gap: 6px; background: var(--surface); border-radius: 16px; padding: 6px 6px 6px 18px; box-shadow: var(--shadow); flex-wrap: wrap; }
+form.add:focus-within { box-shadow: var(--shadow), 0 0 0 2px var(--accent); }
+.sheet-head { display: none; }
+#newText { flex: 1 1 180px; min-width: 0; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 1rem; padding: 10px 0; outline: none; }
+#newText::placeholder { color: var(--muted); }
+.when { display: flex; gap: 4px; }
+#newParent { border: 0; background: var(--bg); color: var(--fg); font: inherit; font-size: .78rem; border-radius: 10px; padding: 8px; outline: none; max-width: 100%; }
+.when input { border: 0; background: var(--bg); color: var(--muted); font: inherit; font-family: var(--mono); font-size: .78rem; border-radius: 10px; padding: 8px 8px; outline: none; }
+.when input:focus-visible { color: var(--fg); box-shadow: 0 0 0 2px var(--accent); }
+/* Empty date/time boxes show a plain "Date" / "Time" label instead of the browser's format hint */
+.field { position: relative; display: inline-flex; }
+.field input { width: 100%; }
+.field::before { content: attr(data-label); position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--muted); font-family: var(--sans); font-size: .85rem; pointer-events: none; display: none; }
+.field.blank::before { display: block; }
+.field.blank:focus-within::before { display: none; }
+.field.blank input:not(:focus) { color: transparent; }
+.field.blank input:not(:focus)::-webkit-datetime-edit { color: transparent; }
+
+/* Reminders: any number of rows, each "N minutes before" or a picked date and time */
+.remind { display: flex; gap: 4px; flex-wrap: wrap; align-items: flex-start; }
+.rem-list { display: flex; flex-direction: column; gap: 4px; }
+.rem-list:empty { display: none; }
+.rrow { display: flex; gap: 4px; align-items: center; }
+.rrow select, .rrow input { border: 0; background: var(--bg); color: var(--accent); font: inherit; font-size: .78rem; border-radius: 10px; padding: 8px; outline: none; }
+.rrow input { color: var(--fg); font-family: var(--mono); }
+.rrow select:focus-visible, .rrow input:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+.rm { border: 0; background: none; color: var(--muted); width: 28px; height: 28px; flex: none; border-radius: 8px; display: grid; place-items: center; cursor: pointer; }
+.rm:hover { color: var(--late); }
+.rm svg { width: 13px; height: 13px; }
+.add-rem { display: inline-flex; align-items: center; gap: 5px; border: 0; background: var(--bg); color: var(--muted); font: inherit; font-size: .78rem; border-radius: 10px; padding: 8px 10px; cursor: pointer; white-space: nowrap; }
+.add-rem:hover { color: var(--accent); }
+.add-rem svg { width: 13px; height: 13px; }
+.rep { display: inline-flex; align-items: center; gap: 6px; background: var(--bg); color: var(--muted); font-size: .78rem; border-radius: 10px; padding: 8px 10px; cursor: pointer; white-space: nowrap; user-select: none; }
+.rep input { appearance: none; width: 14px; height: 14px; margin: 0; border: 1.5px solid var(--muted); border-radius: 4px; display: grid; place-content: center; cursor: pointer; }
+.rep input:checked { background: var(--accent); border-color: var(--accent); }
+.rep input:checked::after { content: ""; width: 6px; height: 3.5px; border: 1.6px solid var(--surface); border-top: 0; border-right: 0; transform: rotate(-45deg) translate(.5px,-.5px); }
+.rep:has(input:checked) { color: var(--accent); }
+.rep:has(input:focus-visible) { box-shadow: 0 0 0 2px var(--accent); }
+
+.go { width: 40px; height: 40px; flex: none; border: 1.5px solid var(--edge); border-radius: 12px; background: var(--faint); color: var(--fg); display: grid; place-items: center; cursor: pointer; transition: transform .15s; font: inherit; font-weight: 600; }
+.go:hover { transform: translateY(-1px); }
+.go svg { width: 18px; height: 18px; }
+.go-label { display: none; }
+.fab, .scrim, .next, .fabmenu { display: none; }
+form.add.main .when, form.add.main .remind, form.add.main #newParent { display: none; }   /* a main point is only a title; the sub-points carry the dates and reminders */
+
+.daily { display: inline-flex; align-items: center; gap: 3px; font-family: var(--mono); font-size: .7rem; color: var(--muted); white-space: nowrap; }
+.daily svg { width: 12px; height: 12px; }
+.meta { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; flex: none; }
+.bell { display: inline-flex; align-items: center; gap: 3px; font-family: var(--mono); font-size: .72rem; color: var(--accent); white-space: nowrap; }
+.bell svg { width: 13px; height: 13px; }
+.bell.fired { color: var(--muted); opacity: .7; }
+.toast { position: fixed; left: 50%; transform: translateX(-50%); top: calc(16px + env(safe-area-inset-top, 0px)); z-index: 40; width: min(92vw, 420px);
+  display: flex; gap: 12px; align-items: center; background: var(--faint); color: var(--fg); border: 1.5px solid var(--edge); border-radius: 14px; padding: 12px 14px; box-shadow: var(--shadow); }
+.toast b { display: block; font-weight: 600; }
+.toast span { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: .9rem; }
+.toast button { border: 0; background: transparent; color: inherit; font: inherit; font-size: .85rem; opacity: .75; cursor: pointer; padding: 6px; }
+.perm { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; font-size: .85rem; color: var(--muted); background: var(--surface); border-radius: 12px; padding: 10px 14px; box-shadow: var(--shadow); }
+.perm button { border: 1.5px solid var(--edge); background: var(--faint); color: var(--fg); font: inherit; font-weight: 500; border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+
+.controls { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.seg { display: inline-flex; padding: 3px; background: var(--faint); border-radius: 10px; }
+.kindrow { flex-basis: 100%; padding-top: 2px; }
+.lang { display: flex; justify-content: center; }
+.lang .seg { flex: none; }
+form.add.editing .kindrow { display: none; }
+form.add.editing .go { width: auto; padding: 0 16px; }   /* wide screens: a Save button instead of the + */
+form.add.editing .go svg { display: none; }
+form.add.editing .go-label { display: inline; }   /* the phone rules stretch .seg across the row; this one stays compact */
+.chip, .kbtn, .lbtn { border: 0; background: transparent; color: var(--muted); border-radius: 8px; padding: 6px 14px; font: inherit; font-size: .85rem; cursor: pointer; transition: color .15s, background .15s; }
+.chip[aria-pressed="true"], .kbtn[aria-pressed="true"], .lbtn[aria-pressed="true"] { background: var(--surface); color: var(--fg); font-weight: 500; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.link { border: 0; background: none; color: var(--muted); font: inherit; font-size: .85rem; cursor: pointer; padding: 6px 4px; }
+.link:hover:not(:disabled) { color: var(--late); }
+.link:disabled { opacity: .35; cursor: default; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+ul.tasks { list-style: none; margin: 0; padding: 6px; background: var(--surface); border-radius: 16px; box-shadow: var(--shadow); }
+ul.tasks li { display: flex; align-items: center; gap: 14px; padding: 12px 12px; border-radius: 10px; transition: background .15s; }
+ul.tasks li:hover { background: var(--bg); }
+ul.tasks li.sub { margin-left: 26px; padding-block: 8px; }
+.subcount { font-family: var(--mono); font-size: .72rem; color: var(--muted); white-space: nowrap; }
+.addsub { border: 0; background: none; color: var(--muted); width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; cursor: pointer; }
+.addsub svg { width: 14px; height: 14px; }
+.addsub:hover { color: var(--fg); }
+.box { appearance: none; width: 20px; height: 20px; flex: none; margin: 0; border: 1.5px solid var(--muted); border-radius: 50%; cursor: pointer; display: grid; place-content: center; transition: background .15s, border-color .15s; }
+.box:hover { border-color: var(--accent); }
+.box:checked { background: var(--accent); border-color: var(--accent); }
+.box:checked::after { content: ""; width: 8px; height: 4.5px; border: 1.8px solid var(--surface); border-top: 0; border-right: 0; transform: rotate(-45deg) translate(1px,-1px); }
+.text { flex: 1; min-width: 0; overflow-wrap: anywhere; cursor: text; transition: color .15s; }
+li.done .text { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--muted); }
+.text input { width: 100%; font: inherit; color: var(--fg); background: var(--surface); border: 0; border-radius: 6px; padding: 2px 6px; box-shadow: 0 0 0 2px var(--accent); outline: none; }
+.due { font-family: var(--mono); font-size: .74rem; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.due.late { color: var(--late); }
+li.done .due { opacity: .6; }
+.del { border: 0; background: none; color: var(--muted); width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; cursor: pointer; opacity: 0; transition: opacity .15s, color .15s; }
+.del svg { width: 14px; height: 14px; }
+ul.tasks li:hover .del, .del:focus-visible { opacity: 1; }
+.del:hover { color: var(--late); }
+@media (hover: none) { .del { opacity: .6; } }
+
+.empty { text-align: center; color: var(--muted); padding: 48px 20px; border-radius: 16px; border: 1.5px dashed var(--faint); }
+.empty strong { display: block; font-weight: 500; font-size: 1.05rem; color: var(--fg); margin-bottom: 4px; }
+.note { font-size: .78rem; color: var(--muted); text-align: center; }
+
+/* Circles dialog: a centered card on wide screens, a bottom sheet on phones */
+dialog.dlg { border: 0; padding: 18px; width: min(92vw, 460px); max-height: min(88vh, 720px); overflow-y: auto; background: var(--surface); color: var(--fg); border-radius: 20px; box-shadow: var(--shadow); }
+dialog.dlg::backdrop { background: var(--scrim); }
+.dlg-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+.dlg-head strong { font-size: 1.1rem; font-weight: 600; }
+.dlg-intro { color: var(--muted); font-size: .85rem; margin: 0 0 14px; }
+.sheet-close { border: 0; background: var(--bg); color: var(--muted); width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; cursor: pointer; }
+.sheet-close svg { width: 15px; height: 15px; }
+.clist { list-style: none; margin: 0 0 18px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.clist li { background: var(--bg); border-radius: 14px; padding: 12px 14px; display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: center; }
+.clist .cname { font-weight: 500; min-width: 0; overflow-wrap: anywhere; }
+.clist .ccode { grid-column: 1; font-family: var(--mono); font-size: .8rem; color: var(--muted); letter-spacing: .04em; overflow-wrap: anywhere; user-select: all; }
+.clist .cacts { grid-column: 2; grid-row: 1 / span 2; display: flex; gap: 4px; }
+.mini { border: 0; background: var(--surface); color: var(--fg); font: inherit; font-size: .8rem; border-radius: 9px; padding: 7px 11px; cursor: pointer; white-space: nowrap; }
+.mini.warn { color: var(--late); }
+.mini:disabled { opacity: .4; cursor: default; }
+.dform { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
+.dform > label { font-size: .72rem; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.dform .row { display: flex; gap: 6px; flex-wrap: wrap; }
+.dform input { flex: 1 1 160px; min-width: 0; border: 0; background: var(--bg); color: var(--fg); font: inherit; border-radius: 10px; padding: 10px 12px; outline: none; }
+.dform input.code { font-family: var(--mono); letter-spacing: .04em; text-transform: uppercase; }
+.dform input::placeholder { color: var(--muted); text-transform: none; letter-spacing: 0; font-family: var(--sans); }
+.dform input:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+.dform button[type="submit"] { border: 1.5px solid var(--edge); background: var(--faint); color: var(--fg); font: inherit; font-weight: 500; border-radius: 10px; padding: 10px 16px; cursor: pointer; }
+.dform button:disabled, .dform input:disabled { opacity: .45; cursor: default; }
+.dform .hint { font-size: .78rem; color: var(--muted); margin: 0; }
+.dlg-msg { font-size: .85rem; margin: 0; min-height: 1.3em; color: var(--accent); }
+.dlg-msg.bad { color: var(--late); }
+
+/* Phone: a + button in the bottom-right corner opens the add form as a bottom sheet; bigger touch targets; 16px inputs so iOS doesn't zoom */
+@media (max-width: 600px) {
+  .wrap { padding-block: 28px calc(162px + env(safe-area-inset-bottom, 0px)); gap: 22px; }
+  .brand { margin-bottom: 10px; }
+  .clock { font-size: clamp(3rem, 14vw, 4rem); }
+  .ring { width: 64px; height: 64px; }
+  .ring > div { width: 54px; height: 54px; }
+  .circles { margin-block: -8px; }
+  .cchip { padding: 8px 16px; font-size: .9rem; }
+
+  .fab { display: grid; place-items: center; position: fixed; z-index: 20;
+    right: max(18px, calc(env(safe-area-inset-right, 0px) + 12px)); bottom: calc(70px + env(safe-area-inset-bottom, 0px));
+    width: 60px; height: 60px; border: 1.5px solid var(--edge); border-radius: 20px; background: var(--faint); color: var(--fg); cursor: pointer;
+    box-shadow: 0 6px 20px rgba(15,18,24,.25); transition: transform .15s; }
+  .fab:active { transform: scale(.94); }
+  .fab svg { width: 26px; height: 26px; }
+  /* Circles button: same size as the +, bottom-left; the label is hidden (aria-label keeps it readable) */
+  .cmanage { position: fixed; z-index: 20; left: max(18px, calc(env(safe-area-inset-left, 0px) + 12px)); bottom: calc(70px + env(safe-area-inset-bottom, 0px));
+    width: 60px; height: 60px; padding: 0; justify-content: center; border-style: solid; border-color: var(--edge); border-radius: 20px; background: var(--faint); color: var(--fg); font-size: 0;
+    box-shadow: 0 6px 20px rgba(15,18,24,.25); }
+  .cmanage svg { width: 26px; height: 26px; }
+  .fabmenu:not([hidden]) { display: flex; flex-direction: column; gap: 8px; position: fixed; z-index: 20; right: max(18px, calc(env(safe-area-inset-right, 0px) + 12px)); bottom: calc(142px + env(safe-area-inset-bottom, 0px)); }
+  .fabmenu button { border: 1.5px solid var(--edge); background: var(--faint); color: var(--fg); font: inherit; border-radius: 14px; padding: 12px 18px; text-align: left; white-space: nowrap; cursor: pointer; box-shadow: 0 6px 20px rgba(15,18,24,.25); }
+  /* Next reminder: fills the gap between the two corner buttons (hidden when no reminder is coming) */
+  .next:not([hidden]) { display: flex; flex-direction: column; justify-content: center; gap: 2px; position: fixed; z-index: 20; left: 92px; right: 92px; height: 60px;
+    bottom: calc(70px + env(safe-area-inset-bottom, 0px)); padding: 0 14px; border: 1.5px solid var(--faint); border-radius: 20px; background: var(--bg); overflow: hidden; }
+  .next small { color: var(--muted); font-size: .72rem; }
+  .next span { font-size: .88rem; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .scrim { display: block; position: fixed; inset: 0; z-index: 21; background: var(--scrim); }
+
+  form.add { position: fixed; left: 0; right: 0; bottom: 0; z-index: 22; flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: 10px;
+    border-radius: 22px 22px 0 0; max-height: calc(100% - 48px); overflow-y: auto;
+    padding: 14px max(16px, env(safe-area-inset-right, 0px)) calc(16px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+    box-shadow: 0 -10px 30px rgba(0,0,0,.12);
+    transform: translateY(105%); visibility: hidden; transition: transform .25s ease, visibility 0s linear .25s; }
+  form.add.open { transform: none; visibility: visible; transition: transform .25s ease; }
+  form.add:focus-within { box-shadow: 0 -10px 30px rgba(0,0,0,.12); }
+  .kindrow, #cancelEdit { display: none; }   /* phones choose in the + menu and close with the X */
+  .lang { position: fixed; left: 0; right: 0; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); z-index: 20; pointer-events: none; }   /* language buttons: the very bottom, under the corner buttons */
+  .lang .seg { pointer-events: auto; }
+  .sheet-head { display: flex; align-items: center; justify-content: space-between; }
+  .sheet-head strong { font-weight: 600; font-size: 1.05rem; }
+  #newText { flex: none; font-size: 16px; padding: 12px 14px; background: var(--bg); border-radius: 12px; }
+  .when input { flex: 1; min-width: 0; font-size: 16px; padding: 10px; }
+  .when .field { flex: 1; min-width: 0; }
+  .field::before { font-size: 15px; left: 12px; }
+  .remind { flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: 8px; }
+  .rem-list { gap: 8px; }
+  .rrow select, .rrow input { flex: 1; min-width: 0; font-size: 16px; padding: 10px; }
+  .rm { width: 40px; height: 40px; }
+  .add-rem, .rep { justify-content: center; font-size: 15px; min-height: 44px; }
+  #newParent { font-size: 16px; padding: 10px; }
+  .go { width: 100%; height: 50px; border-radius: 14px; display: flex; gap: 8px; justify-content: center; align-items: center; font-size: 15px; }
+  .go-label { display: inline; }
+
+  dialog.dlg { margin: auto 0 0; width: 100%; max-width: 100%; max-height: calc(100% - 40px); border-radius: 22px 22px 0 0;
+    padding: 16px max(16px, env(safe-area-inset-right, 0px)) calc(18px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); }
+  .dform input, .mini { font-size: 16px; }
+  .mini { padding: 9px 12px; }
+
+  .controls { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); padding-block: 6px; }
+  .seg { flex: 1; } .chip { flex: 1; padding: 9px 0; }
+  ul.tasks { padding: 4px; }
+  ul.tasks li { padding: 14px 10px; gap: 12px; min-height: 56px; }
+  .box { width: 24px; height: 24px; }
+  .box:checked::after { width: 10px; height: 5.5px; }
+  .text input { font-size: 16px; }
+  .del { opacity: .55; width: 40px; height: 40px; }
+}
+html.sheet-open, html.sheet-open body { overflow: hidden; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 30; background: var(--bg); }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <p class="brand">Tickbox</p>
+      <time class="clock" id="clock"></time>
+      <div class="date" id="today"></div>
+    </div>
+    <div class="side">
+      <div class="ring" id="progress" role="img" aria-label="Progress"><div><span><b id="doneCount">0</b></span><span><span data-t>of</span> <span id="totalCount">0</span></span></div></div>
+      <button class="dys" id="dys" type="button" aria-pressed="false" data-t-title="Dyslexia-friendly font (OpenDyslexic)"><small data-t>Dyslexia font</small></button>
+    </div>
+  </header>
+
+  <nav class="circles" id="circleBar" aria-label="Circles" data-t-aria="Circles"></nav>
+
+  <form class="add" id="addForm" autocomplete="off" aria-label="New task" data-t-aria="New task">
+    <div class="sheet-head">
+      <strong id="sheetTitle">New task</strong>
+      <button type="button" class="sheet-close" id="sheetClose" aria-label="Close" data-t-aria="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <div class="kindrow"><div class="seg" role="group" aria-label="What to add" data-t-aria="What to add">
+      <button type="button" class="kbtn" data-k="main" aria-pressed="false" data-t>Main point</button>
+      <button type="button" class="kbtn" data-k="reminder" aria-pressed="true" data-t>Reminder</button>
+    </div></div>
+    <input type="text" id="newText" placeholder="What needs doing?" aria-label="New task" data-t-ph="What needs doing?" data-t-aria="New task" maxlength="300">
+    <div class="when">
+      <label class="field" data-label="Date" data-t-label="Date"><input type="date" id="newDue" aria-label="Due date (optional)" data-t-aria="Due date (optional)"></label>
+      <label class="field" data-label="Time" data-t-label="Time"><input type="time" id="newTime" aria-label="Due time (optional)" data-t-aria="Due time (optional)"></label>
+    </div>
+    <select id="newParent" aria-label="Main point" data-t-aria="Main point" hidden></select>
+    <div class="remind">
+      <div class="rem-list" id="remList"></div>
+      <button type="button" class="add-rem" id="addRem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span data-t>Add reminder</span></button>
+      <label class="rep" for="newDaily"><input type="checkbox" id="newDaily"><span data-t>Every day</span></label>
+    </div>
+    <button class="go" type="submit" aria-label="Add reminder" data-t-aria="Add reminder"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg><span class="go-label" data-t>Add reminder</span></button>
+    <button type="button" class="link" id="cancelEdit" data-t hidden>Cancel</button>
+  </form>
+
+  <div class="controls">
+    <div class="seg" role="group" aria-label="Show" data-t-aria="Show">
+      <button class="chip" data-f="all" aria-pressed="true" data-t>All</button>
+      <button class="chip" data-f="open" aria-pressed="false" data-t>To do</button>
+      <button class="chip" data-f="done" aria-pressed="false" data-t>Done</button>
+    </div>
+    <button class="link" id="clearDone" data-t>Clear completed</button>
+  </div>
+
+  <div class="perm" id="perm" hidden><span id="permText">Allow notifications so reminders can pop up.</span><button type="button" id="permBtn" data-t>Allow</button></div>
+
+  <ul class="tasks" id="list" hidden></ul>
+  <div class="empty" id="empty"><strong>Loading your circles…</strong>One moment.</div>
+  <div class="note" id="note" role="status">Loading…</div>
+  <div class="lang"><div class="seg" role="group" aria-label="Language" data-t-aria="Language"><button type="button" class="lbtn" data-l="da">Dansk</button><button type="button" class="lbtn" data-l="en">English</button></div></div>
+</div>
+<button class="fab" id="fab" type="button" aria-label="New task" data-t-aria="New task" aria-controls="addForm" aria-expanded="false" aria-haspopup="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+<div class="fabmenu" id="fabMenu" hidden><button type="button" data-k="main" data-t>Main point</button><button type="button" data-k="reminder" data-t>Reminder</button></div>
+<div class="next" id="next" hidden><small id="nextIn"></small><span id="nextText"></span></div>
+<div class="scrim" id="scrim" hidden></div>
+<div class="toast" id="toast" role="alert" hidden><span><b data-t>Reminder</b><span id="toastText"></span></span><button type="button" id="toastClose" data-t>Dismiss</button></div>
+
+<dialog class="dlg" id="circleDlg" aria-labelledby="dlgTitle">
+  <div class="dlg-head">
+    <strong id="dlgTitle" data-t>Circles</strong>
+    <button type="button" class="sheet-close" id="dlgClose" aria-label="Close" data-t-aria="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+  <p class="dlg-intro" id="syncInfo"></p>
+  <ul class="clist" id="clist"></ul>
+
+  <form class="dform" id="newCircle" autocomplete="off">
+    <label for="ncName" data-t>New circle</label>
+    <div class="row">
+      <input id="ncName" placeholder="Name, e.g. Work" data-t-ph="Name, e.g. Work" maxlength="40">
+      <input id="ncCode" class="code" placeholder="Your own code (optional)" data-t-ph="Your own code (optional)" maxlength="40" aria-label="Code for the new circle (optional)" data-t-aria="Code for the new circle (optional)">
+      <button type="submit" data-t>Create</button>
+    </div>
+    <p class="hint" data-t>Leave the code empty and Tickbox makes a strong one. Anyone with a circle's code can see and change it.</p>
+  </form>
+
+  <form class="dform" id="joinCircle" autocomplete="off">
+    <label for="jcCode" data-t>Join a circle</label>
+    <div class="row">
+      <input id="jcCode" class="code" placeholder="Enter a code" data-t-ph="Enter a code" maxlength="40">
+      <button type="submit" data-t>Join</button>
+    </div>
+  </form>
+  <p class="dlg-msg" id="dlgMsg" role="status"></p>
+</dialog>
+
+<script type="module">
+import { firebaseConfig } from "./firebase-config.js";
+
+const $ = (id) => document.getElementById(id);
+const FB_VERSION = "10.12.2";
+
+// ---------- Small helpers ----------
+const todayISO = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
+const pad = (n) => String(n).padStart(2, "0");
+const hm = (d) => pad(d.getHours()) + ":" + pad(d.getMinutes());   // 24-hour time with a colon in both languages (the Danish locale would print dots)
+const toLocalInput = (ms) => { const d = new Date(ms); return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + "T" + pad(d.getHours()) + ":" + pad(d.getMinutes()); };
+const isPhone = () => matchMedia("(max-width: 600px)").matches;
+const lsGet = (k, fallback) => { try { const v = localStorage.getItem(k); return v === null ? fallback : JSON.parse(v); } catch { return fallback; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
+const lsDel = (k) => { try { localStorage.removeItem(k); } catch {} };
+const DYS_KEY = "tickbox-dys";   // the Aa button: OpenDyslexic on or off, remembered on this device
+const dysOn = () => document.documentElement.hasAttribute("data-dys");
+document.getElementById("dys").setAttribute("aria-pressed", dysOn());
+document.getElementById("dys").onclick = (e) => {
+  document.documentElement.toggleAttribute("data-dys");
+  e.currentTarget.setAttribute("aria-pressed", dysOn()); lsSet(DYS_KEY, dysOn());
+};
+
+// ---------- Language: English or Danish (the buttons under the list; default follows the browser) ----------
+const LANG_KEY = "tickbox-lang";
+let lang = lsGet(LANG_KEY, null) || ((navigator.language || "").toLowerCase().startsWith("da") ? "da" : "en");
+const DA = {
+ "of": "af",
+ "Dyslexia font": "Ordblinde-Font",
+ "Dyslexia-friendly font (OpenDyslexic)": "Ordblindevenlig skrift (OpenDyslexic)",
+ "Circles": "Cirkler",
+ "New task": "Ny opgave",
+ "Close": "Luk",
+ "What to add": "Hvad vil du tilføje",
+ "Main point": "Hovedpunkt",
+ "Reminder": "Påmindelse",
+ "What needs doing?": "Hvad skal gøres?",
+ "Date": "Dato",
+ "Time": "Tid",
+ "Due date (optional)": "Dato (valgfri)",
+ "Due time (optional)": "Tidspunkt (valgfrit)",
+ "Add reminder": "Tilføj påmindelse",
+ "Every day": "Hver dag",
+ "Add main point": "Tilføj hovedpunkt",
+ "Show": "Vis",
+ "All": "Alle",
+ "To do": "Mangler",
+ "Done": "Færdige",
+ "Clear completed": "Ryd færdige",
+ "Allow": "Tillad",
+ "Dismiss": "Luk",
+ "New circle": "Ny cirkel",
+ "Name, e.g. Work": "Navn, fx Arbejde",
+ "Your own code (optional)": "Din egen kode (valgfri)",
+ "Code for the new circle (optional)": "Kode til den nye cirkel (valgfri)",
+ "Create": "Opret",
+ "Leave the code empty and Tickbox makes a strong one. Anyone with a circle's code can see and change it.": "Lad koden stå tom, så laver Tickbox en stærk kode. Alle med en cirkels kode kan se og ændre den.",
+ "Join a circle": "Deltag i en cirkel",
+ "Enter a code": "Skriv en kode",
+ "Join": "Deltag",
+ "Language": "Sprog",
+ "Today": "I dag",
+ "in {0} min": "om {0} min",
+ "in {0} h {1} min": "om {0} t {1} min",
+ "in {0} h": "om {0} t",
+ "Next": "Næste",
+ "Due {0}": "Forfalder {0}",
+ "Reminder from Tickbox": "Påmindelse fra Tickbox",
+ "Couldn't load sync. Check your connection and reload the app.": "Kunne ikke indlæse synkronisering. Tjek din forbindelse og genindlæs appen.",
+ "The sync server refused this circle. Check the Firestore rules.": "Synkroniseringsserveren afviste denne cirkel. Tjek Firestore-reglerne.",
+ "This circle couldn't sync. Reload the app to try again.": "Denne cirkel kunne ikke synkronisere. Genindlæs appen og prøv igen.",
+ "A change couldn't be saved. Check your connection and try again.": "En ændring kunne ikke gemmes. Tjek din forbindelse og prøv igen.",
+ "This browser can't show notifications. Reminders appear here while the app is open.": "Denne browser kan ikke vise notifikationer. Påmindelser vises her, mens appen er åben.",
+ "Notifications are blocked. Turn them on for this site in your browser settings to get reminders.": "Notifikationer er blokeret. Slå dem til for dette site i din browsers indstillinger for at få påmindelser.",
+ "Allow notifications so reminders can pop up.": "Tillad notifikationer, så påmindelser kan dukke op.",
+ "Saved on this device only. Sync isn't set up yet.": "Gemmes kun på denne enhed. Synkronisering er ikke sat op endnu.",
+ "Offline. Changes sync when you're back online.": "Offline. Ændringer synkroniseres, når du er online igen.",
+ "Synced. Everyone with this circle's code sees the same list.": "Synkroniseret. Alle med denne cirkels kode ser den samme liste.",
+ "Loading {0}…": "Indlæser {0}…",
+ "One moment.": "Et øjeblik.",
+ "Nothing in {0} yet": "Intet i {0} endnu",
+ "this circle": "denne cirkel",
+ "Tap + to add a task. Press and hold a task to edit it.": "Tryk på + for at tilføje en opgave. Hold en opgave nede for at redigere den.",
+ "Type a task above and press Enter. Double-click a task to edit it.": "Skriv en opgave ovenfor og tryk Enter. Dobbeltklik på en opgave for at redigere den.",
+ "Nothing finished yet": "Intet færdigt endnu",
+ "Tick a task off and it shows up here.": "Kryds en opgave af, så vises den her.",
+ "All done": "Alt er færdigt",
+ "Every task is ticked off.": "Alle opgaver er krydset af.",
+ "Double-click to edit": "Dobbeltklik for at redigere",
+ "Daily": "Dagligt",
+ "Comes back every day": "Kommer tilbage hver dag",
+ " in {0}": " i {0}",
+ "New main point": "Nyt hovedpunkt",
+ "New reminder": "Ny påmindelse",
+ "Add to {0}…": "Tilføj til {0}…",
+ "Under: {0}": "Under: {0}", "No main point": "Intet hovedpunkt", "Edit": "Ret", "Save": "Gem", "Cancel": "Annuller",
+ "Mark done: {0}": "Marker som færdig: {0}",
+ "Reminded {0}": "Påmindet {0}",
+ "Reminder {0}": "Påmindelse {0}",
+ "Reminder {0} time": "Påmindelse {0}, tidspunkt",
+ "Remove reminder {0}": "Fjern påmindelse {0}",
+ "Add a sub-point to: {0}": "Tilføj et underpunkt til: {0}",
+ "Delete: {0}": "Slet: {0}",
+ "{0} of {1} tasks done": "{0} af {1} opgaver færdige",
+ "{0} to do": "{0} mangler",
+ "At due time": "Ved tidspunktet",
+ "5 min before": "5 min før",
+ "15 min before": "15 min før",
+ "30 min before": "30 min før",
+ "1 hour before": "1 time før",
+ "1 day before": "1 dag før",
+ "Pick a time…": "Vælg tid…",
+ "Pick a time for each reminder, or remove the empty one.": "Vælg et tidspunkt for hver påmindelse, eller fjern den tomme.",
+ "Pick a date or time for the task first, or choose “Pick a time…” for the reminder.": "Vælg først en dato eller et tidspunkt for opgaven, eller vælg “Vælg tid…” for påmindelsen.",
+ "A reminder time has already passed, so it shows right away.": "Et påmindelsestidspunkt er allerede passeret, så den vises med det samme.",
+ "Each circle has its own code. Enter the same code on another phone or computer, or give it to someone, to share that list. Tasks are encrypted with the code before they're sent.": "Hver cirkel har sin egen kode. Skriv den samme kode på en anden telefon eller computer, eller giv den til en anden, for at dele listen. Opgaverne krypteres med koden, før de sendes.",
+ "Sync isn't set up yet, so circles stay on this device. Once it is, enter a circle's code on another device to see the same list.": "Synkronisering er ikke sat op endnu, så cirkler bliver på denne enhed. Når den er sat op, kan du skrive en cirkels kode på en anden enhed for at se den samme liste.",
+ "Available once sync is set up": "Kan bruges, når synkronisering er sat op",
+ "Copy code": "Kopiér kode",
+ "Copied": "Kopieret",
+ "Selected": "Markeret",
+ "Leave": "Forlad",
+ "You need at least one circle": "Du skal have mindst én cirkel",
+ "Tap again to leave": "Tryk igen for at forlade",
+ "Tap again: deletes it here": "Tryk igen: sletter den her",
+ "Left {0}.": "Forlod {0}.",
+ " Its tasks stay online for anyone else with the code.": " Opgaverne bliver online for alle andre med koden.",
+ "Give the circle a name.": "Giv cirklen et navn.",
+ "Creating…": "Opretter…",
+ "You already have that circle: {0}.": "Du har allerede den cirkel: {0}.",
+ "That code already belongs to a circle, so you joined {0}.": "Den kode hører allerede til en cirkel, så du deltog i {0}.",
+ "Created {0}. Share its code to use it on other devices.": "Oprettede {0}. Del koden for at bruge den på andre enheder.",
+ "Couldn't create the circle. Check your connection and try again.": "Kunne ikke oprette cirklen. Tjek din forbindelse og prøv igen.",
+ "Looking for that circle…": "Leder efter den cirkel…",
+ "You already have that circle.": "Du har allerede den cirkel.",
+ "No circle has that code. Check it, or create a new circle with it.": "Ingen cirkel har den kode. Tjek den, eller opret en ny cirkel med den.",
+ "Joined {0}.": "Deltog i {0}.",
+ "Couldn't reach the sync server. Check your connection and try again.": "Kunne ikke nå synkroniseringsserveren. Tjek din forbindelse og prøv igen."
+};
+// The English text is the key, so a missing Danish line just shows English. {0}, {1} are filled from the extra arguments.
+const tr = (s, ...a) => (lang === "da" ? DA[s] ?? s : s).replace(/\{(\d)\}/g, (_, i) => a[i]);
+const LOCALE = () => (lang === "da" ? "da-DK" : "en-GB");
+function applyLang() {
+  document.documentElement.lang = lang;
+  document.querySelectorAll("[data-t]").forEach(el => { if (el.dataset.en === undefined) el.dataset.en = el.textContent; el.textContent = tr(el.dataset.en); });
+  document.querySelectorAll("[data-t-ph]").forEach(el => { el.placeholder = tr(el.dataset.tPh); });
+  document.querySelectorAll("[data-t-aria]").forEach(el => el.setAttribute("aria-label", tr(el.dataset.tAria)));
+  document.querySelectorAll("[data-t-title]").forEach(el => { el.title = tr(el.dataset.tTitle); });
+  document.querySelectorAll("[data-t-label]").forEach(el => { el.dataset.label = tr(el.dataset.tLabel); });
+  document.querySelectorAll(".lbtn").forEach(b => b.setAttribute("aria-pressed", b.dataset.l === lang));
+}
+function setLang(l) {
+  lang = l; lsSet(LANG_KEY, l); applyLang();
+  if (ready) { tick(); setKind(sheetKind); updatePerm(); if ($("circleDlg").open) renderCircleList(); }   // redraw everything built in code
+}
+document.querySelectorAll(".lbtn").forEach(b => b.onclick = () => setLang(b.dataset.l));
+applyLang();
+const newId = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+
+// ---------- Codes and encryption ----------
+// A circle's code gives two things: its id in the database (a hash) and the key that encrypts its tasks.
+const CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
+function makeCode() {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  const chars = [...bytes].map(b => CODE_ALPHABET[b % CODE_ALPHABET.length]).join("");
+  return chars.match(/.{4}/g).join("-");
+}
+const normCode = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+const prettyCode = (s) => { const n = normCode(s); return n.length === 16 ? n.match(/.{4}/g).join("-") : n; };
+const te = new TextEncoder(), td = new TextDecoder();
+function toB64(buf) { let s = ""; for (const b of new Uint8Array(buf)) s += String.fromCharCode(b); return btoa(s); }
+const fromB64 = (s) => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const hasCrypto = !!(globalThis.crypto && crypto.subtle);
+
+async function deriveCircle(code) {
+  const n = normCode(code);
+  if (!hasCrypto) {          // file:// pages have no Web Crypto; that only happens on this device, so no key is needed
+    let h = 2166136261; for (const ch of n) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); }
+    return { id: "local" + (h >>> 0).toString(16), key: null };
+  }
+  const digest = await crypto.subtle.digest("SHA-256", te.encode("tickbox-circle:" + n));
+  const id = [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, "0")).join("");
+  const base = await crypto.subtle.importKey("raw", te.encode(n), "PBKDF2", false, ["deriveKey"]);
+  const key = await crypto.subtle.deriveKey({ name: "PBKDF2", salt: te.encode("tickbox-key:" + id), iterations: 150000, hash: "SHA-256" },
+    base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  return { id, key };
+}
+async function encrypt(key, obj) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, te.encode(JSON.stringify(obj)));
+  return { iv: toB64(iv), data: toB64(ct) };
+}
+async function decrypt(key, { iv, data }) {
+  const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromB64(iv) }, key, fromB64(data));
+  return JSON.parse(td.decode(pt));
+}
+
+// ---------- Firebase (only when firebase-config.js has settings) ----------
+let fb = null;          // { fs, db } when sync is on
+let syncProblem = "";
+async function initFirebase() {
+  if (!firebaseConfig) return;
+  if (!hasCrypto) { syncProblem = "Sync needs a secure (https) page."; return; }
+  try {
+    const [appMod, fs] = await Promise.all([
+      import(`https://www.gstatic.com/firebasejs/${FB_VERSION}/firebase-app.js`),
+      import(`https://www.gstatic.com/firebasejs/${FB_VERSION}/firebase-firestore.js`),
+    ]);
+    const app = appMod.initializeApp(firebaseConfig);
+    let db;
+    try { db = fs.initializeFirestore(app, { localCache: fs.persistentLocalCache({ tabManager: fs.persistentMultipleTabManager() }) }); }
+    catch { db = fs.getFirestore(app); }
+    fb = { fs, db };
+  } catch {
+    syncProblem = tr("Couldn't load sync. Check your connection and reload the app.");
+  }
+}
+
+// ---------- State ----------
+// A circle: { code, name, id, key, tasks: [...], loaded, offline, error, unsub }
+// A task:   { id, text, done, due, time, created, repeat?, parent? (id of its main point), main? (true = main point, false = plain reminder), reminders: [{ at, offset, clock }] }
+const CIRCLES_KEY = "tickbox-circles", CURRENT_KEY = "tickbox-current", NOTIFIED_KEY = "tickbox-notified", LEGACY_KEY = "tickbox-tasks";
+const localKey = (c) => "tickbox-c-" + c.id;
+let circles = [];
+let currentId = lsGet(CURRENT_KEY, null);
+let filter = "all";
+let ready = false;
+let lastMinute = -1;
+const current = () => circles.find(c => c.id === currentId) || circles[0];
+const saveCircleList = () => lsSet(CIRCLES_KEY, circles.map(c => ({ code: c.code, name: c.name })));
+
+// Which reminders this device has already shown (kept per device, so each phone or computer reminds you once)
+let notified = new Set(lsGet(NOTIFIED_KEY, []));
+const rKey = (c, t, r) => c.id.slice(0, 12) + ":" + t.id + ":" + r.at;
+function markNotified(k) { notified.add(k); const arr = [...notified].slice(-1000); notified = new Set(arr); lsSet(NOTIFIED_KEY, arr); }
+
+// Older saves: a single reminder in remindAt/remindOffset/remindClock/notified, or a notified flag on each reminder
+function migrateTask(c, t) {
+  if (!Array.isArray(t.reminders)) {
+    t.reminders = t.remindAt ? [{ at: t.remindAt, offset: typeof t.remindOffset === "number" ? t.remindOffset : null, clock: t.remindClock || "", notified: !!t.notified }] : [];
+  }
+  for (const r of t.reminders) { if (r.notified) markNotified(rKey(c, t, r)); delete r.notified; }
+  delete t.remindAt; delete t.remindOffset; delete t.remindClock; delete t.notified;
+  return t;
+}
+const taskBody = (t) => ({ text: t.text, done: !!t.done, due: t.due || "", time: t.time || "", created: t.created || Date.now(),
+  repeat: t.repeat || "", parent: t.parent || "", ...(t.main === undefined ? {} : { main: !!t.main }), reminders: (t.reminders || []).map(r => ({ at: r.at, offset: typeof r.offset === "number" ? r.offset : null, clock: r.clock || "" })) });
+
+// ---------- Storage: Firebase when set up, otherwise this device ----------
+function openCircle(c) {
+  if (!fb) {
+    c.tasks = (lsGet(localKey(c), []) || []).map(t => migrateTask(c, t));
+    c.loaded = true;
+    return;
+  }
+  const { fs, db } = fb;
+  let seq = 0;
+  c.unsub = fs.onSnapshot(fs.collection(db, "circles", c.id, "tasks"), { includeMetadataChanges: true }, async (snap) => {
+    const mine = ++seq;
+    const list = await Promise.all(snap.docs.map(async d => {
+      try { return migrateTask(c, { id: d.id, ...(await decrypt(c.key, d.data())) }); } catch { return null; }
+    }));
+    if (mine !== seq) return;      // a newer snapshot arrived while this one was decrypting
+    c.tasks = list.filter(Boolean);
+    c.loaded = true; c.offline = snap.metadata.fromCache; c.error = "";
+    if (ready) { rollover(); render(); }
+  }, (err) => {
+    c.loaded = true;
+    c.error = err && err.code === "permission-denied"
+      ? tr("The sync server refused this circle. Check the Firestore rules.")
+      : tr("This circle couldn't sync. Reload the app to try again.");
+    render();
+  });
+}
+async function putTask(c, t) {
+  if (!fb) { lsSet(localKey(c), c.tasks.map(x => ({ id: x.id, ...taskBody(x) }))); return; }
+  const { fs, db } = fb;
+  const enc = await encrypt(c.key, taskBody(t));
+  await fs.setDoc(fs.doc(db, "circles", c.id, "tasks", t.id), { ...enc, updated: Date.now() });
+}
+async function delTask(c, t) {
+  if (!fb) { lsSet(localKey(c), c.tasks.map(x => ({ id: x.id, ...taskBody(x) }))); return; }
+  const { fs, db } = fb;
+  await fs.deleteDoc(fs.doc(db, "circles", c.id, "tasks", t.id));
+}
+async function putMeta(c) {
+  if (!fb) return;
+  const { fs, db } = fb;
+  await fs.setDoc(fs.doc(db, "circles", c.id), { ...(await encrypt(c.key, { name: c.name })), updated: Date.now() });
+}
+async function readMeta(c) {
+  if (!fb) return null;
+  const { fs, db } = fb;
+  const snap = await fs.getDoc(fs.doc(db, "circles", c.id));
+  if (!snap.exists()) return null;
+  try { return await decrypt(c.key, snap.data()); } catch { return null; }
+}
+// Circles made before sync was set up: send their tasks to Firebase once, then drop the device copy
+async function uploadLocal(c) {
+  const saved = lsGet(localKey(c), null);
+  if (!saved) return;
+  await putMeta(c);
+  for (const t of saved) await putTask(c, migrateTask(c, t));
+  lsDel(localKey(c));
+}
+function persistFail() { $("note").textContent = tr("A change couldn't be saved. Check your connection and try again."); }
+
+async function addCircle(code, name) {
+  const { id, key } = await deriveCircle(code);
+  if (circles.some(c => c.id === id)) return { exists: true, circle: circles.find(c => c.id === id) };
+  const c = { code: prettyCode(code), name, id, key, tasks: [], loaded: false };
+  circles.push(c);
+  saveCircleList();
+  openCircle(c);
+  return { circle: c };
+}
+
+// ---------- Clock, daily tasks, reminders ----------
+function tick() {
+  const now = new Date();
+  $("today").textContent = now.toLocaleDateString(LOCALE(), { weekday: "long", month: "long", day: "numeric" });
+  $("clock").textContent = hm(now) + ":" + pad(now.getSeconds());
+  $("clock").dateTime = now.toISOString();
+  if (!ready) return;
+  if (now.getMinutes() !== lastMinute) { lastMinute = now.getMinutes(); rollover(); if (!document.querySelector(".text input")) render(); }
+  checkReminders(now.getTime());
+}
+
+function dueMs(due, time) {
+  if (!due) return null;
+  const [y, m, d] = due.split("-").map(Number);
+  const [hh, mm] = (time || "09:00").split(":").map(Number);
+  return new Date(y, m - 1, d, hh, mm).getTime();
+}
+function fmtDue(iso, time) {
+  const [y, m, d] = iso.split("-").map(Number);
+  const [hh, mm] = (time || "0:0").split(":").map(Number);
+  const when = new Date(y, m - 1, d, hh, mm);
+  const day = iso === todayISO() ? tr("Today") : when.toLocaleDateString(LOCALE(), { month: "short", day: "numeric" });
+  return time ? day + ", " + hm(when) : day;
+}
+function fmtRemind(ms) {
+  const d = new Date(ms), t = hm(d);
+  return toLocalInput(ms).slice(0, 10) === todayISO() ? t : d.toLocaleDateString(LOCALE(), { month: "short", day: "numeric" }) + ", " + t;
+}
+function fmtIn(ms) {
+  const min = Math.max(1, Math.ceil((ms - Date.now()) / 60000));
+  if (min < 60) return tr("in {0} min", min);
+  if (min < 1440) return min % 60 ? tr("in {0} h {1} min", Math.floor(min / 60), min % 60) : tr("in {0} h", Math.floor(min / 60));
+  return fmtRemind(ms);
+}
+function isLate(t) {
+  if (!t.due || t.done) return false;
+  if (!t.time) return t.due < todayISO();
+  return dueMs(t.due, t.time) < Date.now();
+}
+
+// Daily tasks: each new day they come back unticked, dated today, with every reminder set again
+const REPEAT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/></svg>';
+function rollover() {
+  const today = todayISO();
+  for (const c of circles) {
+    if (!c.loaded) continue;
+    for (const t of c.tasks) {
+      if (t.repeat !== "daily" || t.due >= today) continue;
+      t.due = today; t.done = false;
+      for (const r of t.reminders) {
+        if (typeof r.offset === "number") r.at = dueMs(t.due, t.time) - r.offset * 60000;
+        else if (r.clock) r.at = dueMs(t.due, r.clock);
+      }
+      putTask(c, t).catch(persistFail);
+      if (t.parent) syncParent(c, t.parent);
+    }
+  }
+}
+
+const BELL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>';
+const PLUS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
+const X_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+const PEOPLE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7"/><path d="M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/></svg>';
+const canNotify = "Notification" in window;
+const pending = (c, t) => t.done ? [] : t.reminders.filter(r => !notified.has(rKey(c, t, r))).sort((a, b) => a.at - b.at);
+
+function checkReminders(now) {
+  let fired = false;
+  for (const c of circles) {
+    if (!c.loaded) continue;
+    for (const t of c.tasks) {
+      if (t.done) continue;
+      t.reminders.forEach((r, i) => {
+        const k = rKey(c, t, r);
+        if (!notified.has(k) && r.at <= now) { markNotified(k); fired = true; notify(c, t, i); }
+      });
+    }
+  }
+  if (fired && !document.querySelector(".text input")) render();
+}
+async function notify(c, t, i) {
+  const when = t.due ? fmtDue(t.due, t.time) : "";
+  const where = circles.length > 1 ? c.name : "";
+  showToast(t.text + (when ? " · " + when : "") + (where ? " · " + where : ""));
+  if (!canNotify || Notification.permission !== "granted") return;
+  const body = [when ? tr("Due {0}", when) : tr("Reminder from Tickbox"), where].filter(Boolean).join(" · ");
+  const opts = { body, tag: t.id + "-" + i, icon: "icon-192.png", badge: "icon-192.png", renotify: true };
+  try {
+    const reg = "serviceWorker" in navigator ? await navigator.serviceWorker.getRegistration() : null;
+    if (reg) await reg.showNotification(t.text, opts); else new Notification(t.text, opts);
+  } catch { try { new Notification(t.text, opts); } catch {} }
+}
+
+let toastTimer;
+function showToast(text) {
+  $("toastText").textContent = text;
+  $("toast").hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { $("toast").hidden = true; }, 15000);
+}
+$("toastClose").onclick = () => { $("toast").hidden = true; };
+
+function updatePerm() {
+  const anyReminder = circles.some(c => c.loaded && c.tasks.some(t => pending(c, t).length));
+  if (!canNotify) { $("perm").hidden = !anyReminder; $("permText").textContent = tr("This browser can't show notifications. Reminders appear here while the app is open."); $("permBtn").hidden = true; return; }
+  const p = Notification.permission;
+  $("perm").hidden = p === "granted" || !anyReminder;
+  $("permBtn").hidden = p === "denied";
+  $("permText").textContent = p === "denied"
+    ? tr("Notifications are blocked. Turn them on for this site in your browser settings to get reminders.")
+    : tr("Allow notifications so reminders can pop up.");
+}
+async function askPermission() {
+  if (canNotify && Notification.permission === "default") { try { await Notification.requestPermission(); } catch {} }
+  updatePerm();
+}
+$("permBtn").onclick = askPermission;
+
+// ---------- Add form: date/time labels and reminder rows ----------
+function syncEmpty() { document.querySelectorAll(".field").forEach(f => f.classList.toggle("blank", !f.querySelector("input").value)); }
+document.querySelectorAll(".field input").forEach(i => { i.addEventListener("input", syncEmpty); i.addEventListener("change", syncEmpty); i.addEventListener("blur", syncEmpty); });
+syncEmpty();
+
+const REMIND_OPTIONS = [["0", "At due time"], ["5", "5 min before"], ["15", "15 min before"], ["30", "30 min before"], ["60", "1 hour before"], ["1440", "1 day before"], ["custom", "Pick a time…"]];
+let editId = null;   // the task being edited in the form, or null when adding a new one
+let rowSeq = 0, sheetKind = "reminder";   // "main" = a main point (title only, holds sub-points), "reminder" = the full form: date, time, reminders, every day, optionally under a main point
+function formBase() { return dueMs($("newDue").value || ($("newTime").value ? todayISO() : ""), $("newTime").value); }
+function addRemRow() {
+  const n = ++rowSeq;
+  const row = document.createElement("div");
+  row.className = "rrow";
+  const sel = document.createElement("select");
+  sel.id = "rem-" + n; sel.setAttribute("aria-label", tr("Reminder {0}", n));
+  for (const [v, label] of REMIND_OPTIONS) sel.add(new Option(tr(label), v));
+  const at = document.createElement("input");
+  at.type = "datetime-local"; at.id = "remAt-" + n; at.setAttribute("aria-label", tr("Reminder {0} time", n)); at.hidden = true;
+  const rm = document.createElement("button");
+  rm.type = "button"; rm.className = "rm"; rm.innerHTML = X_ICON; rm.setAttribute("aria-label", tr("Remove reminder {0}", n));
+  rm.onclick = () => { row.remove(); $("addRem").focus(); };
+  sel.onchange = () => {
+    at.hidden = sel.value !== "custom";
+    if (sel.value === "custom" && !at.value) { const base = formBase(); at.value = toLocalInput(base && base > Date.now() ? base : Date.now() + 3600e3); }
+  };
+  sel.value = formBase() === null ? "custom" : "15";
+  sel.onchange();
+  row.append(sel, at, rm);
+  $("remList").append(row);
+  sel.focus();
+}
+$("addRem").onclick = addRemRow;
+
+// ---------- Phone: the + button opens the form as a bottom sheet ----------
+// Main point / Reminder: the + menu on phones, the two buttons above the form on wide screens
+function setKind(kind) {
+  sheetKind = kind;
+  $("addForm").classList.toggle("main", kind === "main");
+  $("addForm").classList.toggle("editing", !!editId); $("cancelEdit").hidden = !editId;
+  document.querySelectorAll(".kbtn").forEach(b => b.setAttribute("aria-pressed", b.dataset.k === kind));
+  const go = document.querySelector(".go"), label = tr(editId ? "Save" : kind === "main" ? "Add main point" : "Add reminder");
+  go.setAttribute("aria-label", label); go.querySelector(".go-label").textContent = label;
+  render();
+}
+document.querySelectorAll(".kbtn").forEach(b => b.onclick = () => setKind(b.dataset.k));
+function openSheet(kind = "main") {
+  setKind(kind);
+  $("addForm").classList.add("open"); $("scrim").hidden = false;
+  document.documentElement.classList.add("sheet-open");
+  $("fab").setAttribute("aria-expanded", "true");
+  setTimeout(() => $("newText").focus(), 50);
+}
+function closeSheet() {
+  if (editId) endEdit();
+  if (!$("addForm").classList.contains("open")) return;
+  $("addForm").classList.remove("open"); $("scrim").hidden = true;
+  document.documentElement.classList.remove("sheet-open");
+  $("fab").setAttribute("aria-expanded", "false");
+  if (isPhone()) $("fab").focus();
+}
+$("fab").onclick = () => { $("fabMenu").hidden = !$("fabMenu").hidden; };
+$("fabMenu").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; $("fabMenu").hidden = true; $("newParent").value = ""; openSheet(b.dataset.k); };
+document.addEventListener("click", (e) => { if (!e.target.closest("#fab, #fabMenu")) $("fabMenu").hidden = true; });
+$("sheetClose").onclick = closeSheet;
+$("scrim").onclick = closeSheet;
+$("cancelEdit").onclick = () => { endEdit(); if (isPhone()) closeSheet(); };
+addEventListener("keydown", (e) => { if (e.key === "Escape") closeSheet(); });
+matchMedia("(max-width: 600px)").addEventListener("change", (e) => { if (!e.matches) closeSheet(); render(); });
+
+// ---------- Rendering ----------
+function renderCircleBar() {
+  const bar = $("circleBar");
+  bar.replaceChildren();
+  const cur = current();
+  for (const c of circles) {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "cchip"; b.setAttribute("aria-pressed", c === cur);
+    b.append(c.name);
+    const open = c.loaded ? c.tasks.filter(t => !t.done).length : 0;
+    if (open) { const s = document.createElement("span"); s.className = "count"; s.textContent = open; s.setAttribute("aria-label", tr("{0} to do", open)); b.append(s); }
+    b.onclick = () => { currentId = c.id; lsSet(CURRENT_KEY, c.id); render(); };
+    bar.append(b);
+  }
+  const m = document.createElement("button");
+  m.type = "button"; m.className = "cchip cmanage"; m.innerHTML = PEOPLE; m.append(tr("Circles")); m.setAttribute("aria-label", tr("Circles"));
+  m.onclick = openCircles;
+  bar.append(m);
+}
+
+function render() {
+  renderCircleBar();
+  const c = current();
+  const tasks = c && c.loaded ? c.tasks : [];
+  const done = tasks.filter(t => t.done).length;
+  $("doneCount").textContent = done;
+  $("totalCount").textContent = tasks.length;
+  $("progress").style.setProperty("--p", tasks.length ? Math.round(done / tasks.length * 100) : 0);
+  $("progress").setAttribute("aria-label", tr("{0} of {1} tasks done", done, tasks.length));
+  $("clearDone").disabled = !tasks.some(t => t.done && t.repeat !== "daily");
+  $("sheetTitle").textContent = editId ? tr("Edit") : tr(sheetKind === "main" ? "New main point" : "New reminder") + (c ? tr(" in {0}", c.name) : "");
+  $("newText").placeholder = c && circles.length > 1 ? tr("Add to {0}…", c.name) : tr("What needs doing?");
+  updatePerm();
+
+  // Status line
+  $("note").textContent = !c ? "" : c.error ? c.error
+    : syncProblem ? syncProblem
+    : !fb ? tr("Saved on this device only. Sync isn't set up yet.")
+    : !c.loaded ? tr("Loading {0}…", c.name)
+    : c.offline ? tr("Offline. Changes sync when you're back online.")
+    : tr("Synced. Everyone with this circle's code sees the same list.");
+
+  // Next reminder across all circles (shown on phones only, via CSS)
+  let nx;
+  for (const k of circles) if (k.loaded) for (const t of k.tasks) for (const r of pending(k, t)) if (r.at > Date.now() && (!nx || r.at < nx.at)) nx = { t, at: r.at };
+  $("next").hidden = !nx;
+  if (nx) { $("nextIn").textContent = tr("Next") + " · " + fmtIn(nx.at); $("nextText").textContent = nx.t.text; }
+
+  // Main points with their sub-points underneath. A sub-point whose main point is missing (not synced yet) shows as a main point.
+  const cmp = (a, b) => (a.done - b.done) || (((a.due || "9999") + (a.time || "99")).localeCompare((b.due || "9999") + (b.time || "99"))) || (a.created - b.created);
+  const match = t => filter === "all" || (filter === "done") === !!t.done;
+  const ids = new Set(tasks.map(t => t.id));
+  const isSub = t => !!t.parent && ids.has(t.parent);
+  const subsOf = p => tasks.filter(x => x.parent === p.id).sort(cmp);
+  const isMain = t => isMainPoint(c, t);
+  const shown = [];
+  for (const t of tasks.filter(t => !isSub(t)).sort(cmp)) {
+    const ks = subsOf(t);
+    if (match(t) || ks.some(match)) shown.push(t, ...ks.filter(match));
+  }
+  const ps = $("newParent"), keep = ps.value, ed = editId ? tasks.find(x => x.id === editId) : null;   // the form's "Under: …" list holds the open main points
+  ps.replaceChildren(new Option(tr("No main point"), ""), ...(ed && tasks.some(x => x.parent === ed.id) ? [] : tasks.filter(t => isMain(t) && t.id !== editId && (!t.done || (ed && ed.parent === t.id)))).map(t => new Option(tr("Under: {0}", t.text), t.id)));
+  ps.value = [...ps.options].some(o => o.value === keep) ? keep : "";
+  ps.hidden = ps.options.length < 2;
+
+  const list = $("list");
+  list.replaceChildren();
+  for (const t of shown) {
+    const li = document.createElement("li");
+    li.className = (t.done ? "done" : "") + (isSub(t) ? " sub" : "");
+    const box = document.createElement("input");
+    box.type = "checkbox"; box.className = "box"; box.checked = !!t.done; box.id = "cb-" + t.id;
+    box.setAttribute("aria-label", tr("Mark done: {0}", t.text));
+    box.onchange = () => save(c, t.id, { done: box.checked });
+    const text = document.createElement("span");
+    text.className = "text"; text.textContent = t.text; text.title = tr("Double-click to edit");
+    text.ondblclick = () => startEdit(c, t);
+    let hold;   // phones: press and hold a task to edit it
+    text.addEventListener("touchstart", () => { hold = setTimeout(() => startEdit(c, t), 550); }, { passive: true });
+    for (const ev of ["touchend", "touchmove", "touchcancel"]) text.addEventListener(ev, () => clearTimeout(hold), { passive: true });
+    li.append(box, text);
+    const meta = document.createElement("div");
+    meta.className = "meta";
+    if (t.due) {
+      const due = document.createElement("span");
+      due.className = "due" + (isLate(t) ? " late" : "");
+      due.textContent = fmtDue(t.due, t.time);
+      meta.append(due);
+    }
+    if (!t.done && t.reminders.length) {
+      const next = pending(c, t);
+      const bell = document.createElement("span");
+      bell.className = "bell" + (next.length ? "" : " fired");
+      bell.innerHTML = BELL;
+      const shownAt = next.length ? next[0].at : Math.max(...t.reminders.map(r => r.at));
+      bell.append(fmtRemind(shownAt) + (next.length > 1 ? " +" + (next.length - 1) : ""));
+      bell.title = t.reminders.slice().sort((a, b) => a.at - b.at).map(r => tr(notified.has(rKey(c, t, r)) ? "Reminded {0}" : "Reminder {0}", fmtRemind(r.at))).join("\n");
+      meta.append(bell);
+    }
+    if (t.repeat === "daily") {
+      const rep = document.createElement("span");
+      rep.className = "daily"; rep.innerHTML = REPEAT; rep.append(tr("Daily")); rep.title = tr("Comes back every day");
+      meta.append(rep);
+    }
+    const ks = isSub(t) ? [] : subsOf(t);
+    if (ks.length) {
+      const n = document.createElement("span");
+      n.className = "subcount"; n.textContent = ks.filter(k => k.done).length + "/" + ks.length;
+      meta.append(n);
+    }
+    if (meta.childElementCount) li.append(meta);
+    if (isMain(t) && !t.done) {
+      const add = document.createElement("button");
+      add.type = "button"; add.className = "addsub"; add.innerHTML = PLUS; add.setAttribute("aria-label", tr("Add a sub-point to: {0}", t.text));
+      add.onclick = () => { $("newParent").value = t.id; if (isPhone()) openSheet("reminder"); else { setKind("reminder"); $("newText").focus(); } };
+      li.append(add);
+    }
+    const del = document.createElement("button");
+    del.className = "del"; del.innerHTML = X_ICON; del.setAttribute("aria-label", tr("Delete: {0}", t.text));
+    del.onclick = () => removeTask(c, t.id);
+    li.append(del);
+    list.append(li);
+  }
+  list.hidden = !shown.length;
+  const empty = $("empty");
+  empty.hidden = !!shown.length;
+  if (!shown.length) {
+    const msg = c && !c.loaded ? [tr("Loading {0}…", c.name), tr("One moment.")]
+      : !tasks.length ? [tr("Nothing in {0} yet", c ? c.name : tr("this circle")), isPhone() ? tr("Tap + to add a task. Press and hold a task to edit it.") : tr("Type a task above and press Enter. Double-click a task to edit it.")]
+      : filter === "done" ? [tr("Nothing finished yet"), tr("Tick a task off and it shows up here.")]
+      : [tr("All done"), tr("Every task is ticked off.")];
+    empty.firstChild.textContent = msg[0];
+    empty.lastChild.textContent = msg[1];
+  }
+}
+
+// ---------- Task actions ----------
+// ---------- Editing: a task goes back into the add form, filled in ----------
+// A main point: flagged, holds sub-points, or (older tasks) just a title. A plain reminder is never one.
+function isMainPoint(c, t) {
+  if (t.parent && c.tasks.some(x => x.id === t.parent)) return false;
+  return t.main === true || c.tasks.some(x => x.parent === t.id) || (t.main === undefined && !t.due && !t.time && !t.reminders.length && t.repeat !== "daily");
+}
+function resetForm() {
+  $("newText").value = ""; $("newDue").value = ""; $("newTime").value = ""; syncEmpty();
+  $("remList").replaceChildren(); $("newDaily").checked = false; $("newParent").value = "";
+}
+function endEdit() { editId = null; resetForm(); setKind("reminder"); }
+function startEdit(c, t) {
+  editId = t.id; resetForm();
+  const bare = isMainPoint(c, t) && !t.due && !t.time && !t.reminders.length && t.repeat !== "daily";   // a bare main point only has a title to edit
+  const kind = bare ? "main" : "reminder";
+  if (isPhone()) openSheet(kind); else { setKind(kind); $("addForm").scrollIntoView({ behavior: "smooth", block: "center" }); }
+  $("newText").value = t.text; $("newDue").value = t.due || ""; $("newTime").value = t.time || "";
+  $("newDaily").checked = t.repeat === "daily";
+  for (const r of t.reminders) {
+    addRemRow();
+    const row = $("remList").lastElementChild, sel = row.querySelector("select"), at = row.querySelector("input");
+    sel.value = typeof r.offset === "number" && [...sel.options].some(o => o.value === String(r.offset)) ? String(r.offset) : "custom";   // "N min before" rows stay relative, the rest become a picked time
+    sel.onchange();
+    if (sel.value === "custom") at.value = toLocalInput(r.at);
+  }
+  $("newParent").value = t.parent || "";
+  syncEmpty(); $("newText").focus();
+}
+// A main point is done exactly when all its sub-points are done (checked whenever a sub-point changes)
+function syncParent(c, id) {
+  const p = c.tasks.find(x => x.id === id); if (!p) return;
+  const ks = c.tasks.filter(x => x.parent === id);
+  if (!ks.length || p.done === ks.every(k => k.done)) return;
+  p.done = !p.done; putTask(c, p).catch(persistFail);
+}
+function save(c, id, patch) {
+  const t = c.tasks.find(x => x.id === id); if (!t) return;
+  Object.assign(t, patch);
+  if (t.parent) syncParent(c, t.parent);
+  render();
+  putTask(c, t).catch(persistFail);
+}
+function removeTask(c, id, cascade) {
+  const t = c.tasks.find(x => x.id === id);
+  for (const k of c.tasks.filter(x => x.parent === id)) removeTask(c, k.id, true);   // a main point takes its sub-points with it
+  c.tasks = c.tasks.filter(x => x.id !== id);
+  if (t && t.parent && !cascade) syncParent(c, t.parent);   // not while the main point itself is being deleted
+  render();
+  if (t) delTask(c, t).catch(persistFail);
+}
+
+$("addForm").onsubmit = (e) => {
+  e.preventDefault();
+  const c = current();
+  const text = $("newText").value.trim();
+  if (!text) { $("newText").focus(); return; }
+  if (!c || !c.loaded) return;
+  const plain = sheetKind === "main";   // a main point: only the title (the hidden fields may still hold old input)
+  const time = plain ? "" : $("newTime").value || "";
+  const daily = !plain && $("newDaily").checked;
+  const due = plain ? "" : $("newDue").value || (time || daily ? todayISO() : "");   // a time with no date, or a daily task, starts today
+  const reminders = [];
+  for (const row of plain ? [] : $("remList").querySelectorAll(".rrow")) {
+    const sel = row.querySelector("select"), at = row.querySelector("input");
+    if (sel.value === "custom") {
+      if (!at.value) { $("note").textContent = tr("Pick a time for each reminder, or remove the empty one."); at.focus(); return; }
+      reminders.push({ at: new Date(at.value).getTime(), offset: null, clock: at.value.slice(11, 16) });
+    } else {
+      const base = dueMs(due, time);
+      if (base === null) { $("note").textContent = tr("Pick a date or time for the task first, or choose “Pick a time…” for the reminder."); sel.focus(); return; }
+      const offset = Number(sel.value);
+      reminders.push({ at: base - offset * 60000, offset, clock: "" });
+    }
+  }
+
+  if (editId) {   // editing: write the form back into the task instead of making a new one
+    const old = c.tasks.find(x => x.id === editId), was = old && old.parent;
+    const parent = plain ? (was || "") : $("newParent").value;
+    if (old) {
+      save(c, editId, { text, due, time, reminders, repeat: daily ? "daily" : "", parent });
+      if (was && was !== parent) syncParent(c, was);   // the old main point may now be finished
+    }
+    if (reminders.some(r => r.at < Date.now())) $("note").textContent = tr("A reminder time has already passed, so it shows right away.");
+    if (reminders.length) askPermission();
+    endEdit(); if (isPhone()) closeSheet();
+    return;
+  }
+  const t = { id: newId(), text, done: false, due, time, created: Date.now(), reminders };
+  if (daily) t.repeat = "daily";
+  t.main = plain;
+  if (!plain && $("newParent").value) t.parent = $("newParent").value;
+  c.tasks.push(t); $("newParent").value = "";
+  if (t.parent) syncParent(c, t.parent);
+  render();
+  putTask(c, t).catch(persistFail);
+  resetForm();
+  if (reminders.some(r => r.at < Date.now())) $("note").textContent = tr("A reminder time has already passed, so it shows right away.");
+  if (reminders.length) askPermission();
+  if (isPhone()) closeSheet(); else $("newText").focus();
+};
+document.querySelectorAll(".chip").forEach(ch => ch.onclick = () => {
+  filter = ch.dataset.f;
+  document.querySelectorAll(".chip").forEach(x => x.setAttribute("aria-pressed", x === ch));
+  render();
+});
+$("clearDone").onclick = () => { const c = current(); for (const t of c.tasks.filter(t => t.done && t.repeat !== "daily" && !c.tasks.some(k => k.parent === t.id && (!k.done || k.repeat === "daily")))) removeTask(c, t.id); };   // a finished main point stays while a sub-point is open
+
+// ---------- Circles dialog ----------
+const dlg = $("circleDlg");
+function dlgMsg(text, bad) { $("dlgMsg").textContent = text; $("dlgMsg").classList.toggle("bad", !!bad); }
+function renderCircleList() {
+  $("syncInfo").textContent = fb
+    ? tr("Each circle has its own code. Enter the same code on another phone or computer, or give it to someone, to share that list. Tasks are encrypted with the code before they're sent.")
+    : tr("Sync isn't set up yet, so circles stay on this device. Once it is, enter a circle's code on another device to see the same list.");
+  $("joinCircle").querySelector("button").disabled = !fb;
+  $("jcCode").disabled = !fb;
+  $("jcCode").placeholder = fb ? tr("Enter a code") : tr("Available once sync is set up");
+  const ul = $("clist");
+  ul.replaceChildren();
+  for (const c of circles) {
+    const li = document.createElement("li");
+    const name = document.createElement("span"); name.className = "cname"; name.textContent = c.name;
+    const code = document.createElement("span"); code.className = "ccode"; code.textContent = c.code;
+    const acts = document.createElement("div"); acts.className = "cacts";
+    const copy = document.createElement("button"); copy.type = "button"; copy.className = "mini"; copy.textContent = tr("Copy code");
+    copy.onclick = async () => {
+      try { await navigator.clipboard.writeText(c.code); copy.textContent = tr("Copied"); }
+      catch { const r = document.createRange(); r.selectNodeContents(code); const s = getSelection(); s.removeAllRanges(); s.addRange(r); copy.textContent = tr("Selected"); }
+      setTimeout(() => { copy.textContent = tr("Copy code"); }, 1800);
+    };
+    const leave = document.createElement("button"); leave.type = "button"; leave.className = "mini warn"; leave.textContent = tr("Leave");
+    leave.disabled = circles.length === 1;
+    if (leave.disabled) leave.title = tr("You need at least one circle");
+    let armed = false;
+    leave.onclick = () => {
+      if (!armed) { armed = true; leave.textContent = fb ? tr("Tap again to leave") : tr("Tap again: deletes it here"); setTimeout(() => { armed = false; leave.textContent = tr("Leave"); }, 4000); return; }
+      leaveCircle(c);
+    };
+    acts.append(copy, leave);
+    li.append(name, acts, code);
+    ul.append(li);
+  }
+}
+function openCircles() { dlgMsg(""); renderCircleList(); dlg.showModal(); }
+$("dlgClose").onclick = () => dlg.close();
+dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });   // tap outside the card
+
+function leaveCircle(c) {
+  if (c.unsub) c.unsub();
+  if (!fb) lsDel(localKey(c));
+  circles = circles.filter(x => x !== c);
+  saveCircleList();
+  if (currentId === c.id) { currentId = circles[0].id; lsSet(CURRENT_KEY, currentId); }
+  dlgMsg(tr("Left {0}.", c.name) + (fb ? tr(" Its tasks stay online for anyone else with the code.") : ""));
+  renderCircleList(); render();
+}
+
+$("newCircle").onsubmit = async (e) => {
+  e.preventDefault();
+  const name = $("ncName").value.trim();
+  const typed = $("ncCode").value.trim();
+  if (!name) { dlgMsg(tr("Give the circle a name."), true); $("ncName").focus(); return; }
+  if (typed && normCode(typed).length < 8) { dlgMsg("Use at least 8 letters or numbers in your own code.", true); $("ncCode").focus(); return; }
+  const code = typed || makeCode();
+  dlgMsg(tr("Creating…"));
+  try {
+    const probe = await deriveCircle(code);
+    const existing = fb ? await readMeta({ ...probe }) : null;
+    const { circle, exists } = await addCircle(code, existing ? existing.name : name);
+    if (exists) { dlgMsg(tr("You already have that circle: {0}.", circle.name), true); return; }
+    if (!existing) await putMeta(circle);
+    currentId = circle.id; lsSet(CURRENT_KEY, circle.id);
+    $("ncName").value = ""; $("ncCode").value = "";
+    dlgMsg(existing ? tr("That code already belongs to a circle, so you joined {0}.", circle.name) : tr("Created {0}. Share its code to use it on other devices.", circle.name));
+    renderCircleList(); render();
+  } catch { dlgMsg(tr("Couldn't create the circle. Check your connection and try again."), true); }
+};
+
+$("joinCircle").onsubmit = async (e) => {
+  e.preventDefault();
+  if (!fb) return;
+  const code = $("jcCode").value.trim();
+  if (normCode(code).length < 8) { dlgMsg("Codes have at least 8 letters or numbers.", true); $("jcCode").focus(); return; }
+  dlgMsg(tr("Looking for that circle…"));
+  try {
+    const probe = await deriveCircle(code);
+    if (circles.some(c => c.id === probe.id)) { dlgMsg(tr("You already have that circle."), true); return; }
+    const meta = await readMeta(probe);
+    if (!meta) { dlgMsg(tr("No circle has that code. Check it, or create a new circle with it."), true); return; }
+    const { circle } = await addCircle(code, meta.name || "Shared");
+    currentId = circle.id; lsSet(CURRENT_KEY, circle.id);
+    $("jcCode").value = "";
+    dlgMsg(tr("Joined {0}.", circle.name));
+    renderCircleList(); render();
+  } catch { dlgMsg(tr("Couldn't reach the sync server. Check your connection and try again."), true); }
+};
+
+// ---------- Start ----------
+async function start() {
+  tick(); setInterval(tick, 1000);
+  await initFirebase();
+
+  // Saved circles, or a first "Personal" circle that takes over tasks from before circles existed
+  let saved = lsGet(CIRCLES_KEY, null);
+  if (!Array.isArray(saved) || !saved.length) {
+    const code = makeCode();
+    const { id } = await deriveCircle(code);
+    const legacy = lsGet(LEGACY_KEY, null);
+    if (Array.isArray(legacy) && legacy.length) lsSet("tickbox-c-" + id, legacy);
+    saved = [{ code, name: "Personal" }];
+    lsSet(CIRCLES_KEY, saved);
+    lsDel(LEGACY_KEY);
+  }
+  for (const s of saved) {
+    const { id, key } = await deriveCircle(s.code);
+    circles.push({ code: prettyCode(s.code), name: s.name || "Circle", id, key, tasks: [], loaded: false });
+  }
+  if (!circles.some(c => c.id === currentId)) currentId = circles[0].id;
+
+  if (fb) for (const c of circles) { try { await uploadLocal(c); } catch {} }
+  for (const c of circles) openCircle(c);
+  ready = true;
+  rollover();
+  render();
+  // Make sure every circle has its (encrypted) name online, so other devices can join it with the code
+  if (fb) (async () => { for (const c of circles) { try { if (!(await readMeta(c))) await putMeta(c); } catch {} } })();
+
+  // Device-only mode: keep several open tabs in step
+  addEventListener("storage", (e) => {
+    if (fb || !e.key || !e.key.startsWith("tickbox-c-")) return;
+    const c = circles.find(x => localKey(x) === e.key);
+    if (c) { openCircle(c); render(); }
+  });
+  if ("serviceWorker" in navigator && location.protocol !== "file:") navigator.serviceWorker.register("sw.js").catch(() => {});
+}
+start();
+</script>
+</body>
+</html>
